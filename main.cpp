@@ -1,154 +1,184 @@
-#include<bits/stdc++.h>
-
+#include <bits/stdc++.h>
 using namespace std;
 
-// Helper: Euclidean distance
+struct GHNode {
+    vector<double> pivotA, pivotB;
+    vector<vector<double>> leafPoints;
+    unique_ptr<GHNode> left, right;
+    bool isLeaf = false;
+};
+
 double euclideanDistance(const vector<double>& a, const vector<double>& b) {
-    assert(a.size() == b.size());
     double sum = 0.0;
-    for (size_t i = 0; i < a.size(); ++i)
+    for (size_t i = 0; i < a.size(); i++)
         sum += (a[i] - b[i]) * (a[i] - b[i]);
     return sqrt(sum);
 }
 
-// Node structure
+void printPoint(const vector<double>& point) {
+    cout << "(";
+    for (size_t i = 0; i < point.size(); i++) {
+        cout << point[i];
+        if (i + 1 != point.size()) cout << ", ";
+    }
+    cout << ")";
+}
 
-struct GHNode {
-    vector<double> p1; // First pivot
-    vector<double> p2; // Second pivot
+vector<double> readPoint(int dimension) {
+    vector<double> point(dimension);
+    for (int i = 0; i < dimension; i++)
+        cin >> point[i];
+    return point;
+}
 
-    vector<vector<double>> points; // Points at leaf node
-
-    unique_ptr<GHNode> left;
-    unique_ptr<GHNode> right;
-
-    bool isLeaf = false;
-};
-
-// Build GH Tree
-
-unique_ptr<GHNode> buildGHTree(const vector<vector<double>>& points, int leafSize = 1) {
+unique_ptr<GHNode> buildTree(const vector<vector<double>>& points, int leafSize = 1) {
     if (points.empty()) return nullptr;
 
     auto node = make_unique<GHNode>();
 
-    if (points.size() <= leafSize) {
-        node->points = points;
+    if ((int)points.size() <= leafSize) {
+        node->leafPoints = points;
         node->isLeaf = true;
         return node;
     }
 
-    // Pick first point as pivot 1
-    node->p1 = points[0];
+    node->pivotA = points.front();
 
-    // Pick pivot 2: find first different point
-    size_t i = 1;
-    while (i < points.size() && points[i] == node->p1) i++;
-    if (i == points.size()) {
-        // All points identical → make leaf
-        node->points = points;
-        node->isLeaf = true;
-        return node;
-    }
-    node->p2 = points[i];
+    int index = 1;
+    while (index < (int)points.size() && points[index] == node->pivotA)
+        index++;
 
-    // Partition points by hyperplane
-    vector<vector<double>> leftSet, rightSet;
-    for (const auto& pt : points) {
-        double d1 = euclideanDistance(pt, node->p1);
-        double d2 = euclideanDistance(pt, node->p2);
-        if (d1 < d2) leftSet.push_back(pt);
-        else rightSet.push_back(pt);
-    }
-
-    // Degenerate split check: if one side empty, stop splitting
-    if (leftSet.empty() || rightSet.empty()) {
-        node->points = points;
+    if (index == (int)points.size()) {
+        node->leafPoints = points;
         node->isLeaf = true;
         return node;
     }
 
-    node->left = buildGHTree(leftSet, leafSize);
-    node->right = buildGHTree(rightSet, leafSize);
+    node->pivotB = points[index];
+
+    vector<vector<double>> leftPoints, rightPoints;
+
+    for (const auto &currentPoint : points) {
+        double distanceToA = euclideanDistance(currentPoint, node->pivotA);
+        double distanceToB = euclideanDistance(currentPoint, node->pivotB);
+
+        if (distanceToA < distanceToB)
+            leftPoints.push_back(currentPoint);
+        else
+            rightPoints.push_back(currentPoint);
+    }
+
+    if (leftPoints.empty() || rightPoints.empty()) {
+        node->leafPoints = points;
+        node->isLeaf = true;
+        return node;
+    }
+
+    node->left = buildTree(leftPoints, leafSize);
+    node->right = buildTree(rightPoints, leafSize);
 
     return node;
 }
 
-// Search GH Tree for nearest neighbor
+void nearestSearch(GHNode* node,
+                   const vector<double>& query,
+                   vector<double>& nearestPoint,
+                   double& minimumDistance) {
 
-void searchGHTree(
-    GHNode* node,
-    const vector<double>& query,
-    vector<double>& bestPoint,
-    double& bestDist
-) {
     if (!node) return;
 
     if (node->isLeaf) {
-        for (const auto& pt : node->points) {
-            double d = euclideanDistance(query, pt);
-            if (d < bestDist) {
-                bestDist = d;
-                bestPoint = pt;
+        for (const auto &currentPoint : node->leafPoints) {
+            double distance = euclideanDistance(query, currentPoint);
+            if (distance < minimumDistance) {
+                minimumDistance = distance;
+                nearestPoint = currentPoint;
             }
         }
         return;
     }
 
-    double d_p1 = euclideanDistance(query, node->p1);
-    double d_p2 = euclideanDistance(query, node->p2);
+    double distanceToA = euclideanDistance(query, node->pivotA);
+    double distanceToB = euclideanDistance(query, node->pivotB);
 
-    GHNode* nearChild = (d_p1 < d_p2) ? node->left.get() : node->right.get();
-    GHNode* farChild  = (d_p1 < d_p2) ? node->right.get() : node->left.get();
+    GHNode* firstChild;
+    GHNode* secondChild;
 
-    // --- Correct pruning condition (with 1/2 factor) ---
-    double margin = fabs(d_p1 - d_p2);
-
-    searchGHTree(nearChild, query, bestPoint, bestDist);
-
-    if (0.5 * margin < bestDist) {
-        searchGHTree(farChild, query, bestPoint, bestDist);
+    if (distanceToA < distanceToB) {
+        firstChild = node->left.get();
+        secondChild = node->right.get();
+    } else {
+        firstChild = node->right.get();
+        secondChild = node->left.get();
     }
+
+    nearestSearch(firstChild, query, nearestPoint, minimumDistance);
+
+    double margin = fabs(distanceToA - distanceToB);
+
+    if (0.5 * margin < minimumDistance)
+        nearestSearch(secondChild, query, nearestPoint, minimumDistance);
 }
 
-
-// Main
-
 int main() {
-    int numPoints, dimension;
+
+    cout << "========== Generalized Hyperplane Tree ==========\n\n";
+
+    int numberOfPoints, dimension;
+
     cout << "Enter number of points: ";
-    cin >> numPoints;
+    cin >> numberOfPoints;
+
     cout << "Enter dimension: ";
     cin >> dimension;
 
-    vector<vector<double>> points(numPoints, vector<double>(dimension));
-    cout << "Enter each point as " << dimension << " coordinates:\n";
-    for (int i = 0; i < numPoints; ++i) {
+    if (numberOfPoints <= 0 || dimension <= 0) {
+        cout << "\nInvalid input.\n";
+        return 0;
+    }
+
+    vector<vector<double>> dataset(numberOfPoints);
+
+    cout << "\nEnter the coordinates:\n";
+
+    for (int i = 0; i < numberOfPoints; i++) {
         cout << "Point " << i + 1 << ": ";
-        for (int j = 0; j < dimension; ++j) {
-            cin >> points[i][j];
-        }
+        dataset[i] = readPoint(dimension);
     }
 
     cout << "\nBuilding Generalized Hyperplane Tree...\n";
-    auto tree = buildGHTree(points);
 
-    vector<double> query(dimension);
-    cout << "\nEnter query point: ";
-    for (int j = 0; j < dimension; ++j) {
-        cin >> query[j];
+    auto tree = buildTree(dataset);
+
+    cout << "Tree built successfully.\n";
+    cout << "Points Loaded : " << numberOfPoints << "\n";
+    cout << "Dimension     : " << dimension << "\n";
+
+    char choice = 'Y';
+
+    while (choice == 'Y' || choice == 'y') {
+
+        cout << "\nEnter query point: ";
+
+        vector<double> query = readPoint(dimension);
+
+        vector<double> nearestPoint;
+        double minimumDistance = numeric_limits<double>::max();
+
+        nearestSearch(tree.get(), query, nearestPoint, minimumDistance);
+
+        cout << "\n----------- Search Result -----------\n";
+        cout << "Nearest Point : ";
+        printPoint(nearestPoint);
+        cout << "\nDistance      : " << fixed << setprecision(4)
+             << minimumDistance << "\n";
+        cout << "-------------------------------------\n";
+
+        cout << "\nSearch another point? (Y/N): ";
+        cin >> choice;
     }
 
-    assert(query.size() == dimension);
-
-    vector<double> nearestNeighbor;
-    double bestDist = numeric_limits<double>::max();
-
-    searchGHTree(tree.get(), query, nearestNeighbor, bestDist);
-
-    cout << "\nNearest Neighbor: ";
-    for (double x : nearestNeighbor) cout << x << " ";
-    cout << "\nDistance: " << bestDist << endl;
+    cout << "\nThank you for using the program.\n";
 
     return 0;
 }
